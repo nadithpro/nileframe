@@ -153,7 +153,10 @@ const orchestratorRequest = async (
   );
   if (!response.ok) {
     if (response.status === 401 && MANAGED) await handleProcessorShutdown('authorization revoked');
-    if (response.status === 401 && process.env.NILEFRAME_DESKTOP_PROCESSOR === '1') process.exit(75);
+    if (response.status === 401 && (process.env.NILEFRAME_DESKTOP_PROCESSOR === '1' || process.env.NILEFRAME_SERVICE_PROCESSOR === '1')) {
+      stopVideoTools();
+      process.exit(75);
+    }
     const text = await response.text();
     throw new Error(text || `Orchestrator request failed: ${pathname}`);
   }
@@ -661,7 +664,7 @@ const handleProcessorShutdown = async (signal: string) => {
     photoId: activeJobForShutdown?.photoId,
   });
   if (activeJobForShutdown) {
-    if (MANAGED) await orchestratorRequest('/jobs/release', { method: 'POST', signal: AbortSignal.timeout(15_000),
+    if (MANAGED || process.env.NILEFRAME_SERVICE_PROCESSOR === '1') await orchestratorRequest('/jobs/release', { method: 'POST', signal: AbortSignal.timeout(15_000),
       headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ photoId: activeJobForShutdown.photoId }) })
       .catch(() => undefined);
     else await failJob(
@@ -675,7 +678,7 @@ const handleProcessorShutdown = async (signal: string) => {
 process.once('SIGINT', () => { void handleProcessorShutdown('SIGINT'); });
 process.once('SIGTERM', () => { void handleProcessorShutdown('SIGTERM'); });
 if (process.send) {
-  process.once('disconnect', () => { void handleProcessorShutdown('desktop disconnected'); });
+  process.once('disconnect', () => { void handleProcessorShutdown(process.env.NILEFRAME_SERVICE_PROCESSOR === '1' ? 'supervisor disconnected' : 'desktop disconnected'); });
   process.on('message', message => {
     if (message === 'shutdown') void handleProcessorShutdown('desktop disabled');
   });
